@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""人に渡す日本語の文に、話し言葉・和語の作業動詞と基準に合わない表が無いかを検査する。
+"""人に渡す日本語の文に、話し言葉・和語の語（作業動詞・名詞）と基準に合わない表が無いかを検査する。
 
 writing-prose の原則2と prose.md §2-5（書き言葉の語彙）、原則1（表の基準）の強制側。規則を名指しした
 語だけが減り、名指ししていない語は規則の後も残り続けたため、書いた後に機械で数える。検出は
@@ -75,12 +75,21 @@ def strings_in(value) -> list[str]:
     return []
 
 
+def without_replaced_text(tool_input: dict) -> dict:
+    """doc_publish の changes から before（置き換える前の既存の文）を除く。引用なので、書き換えると提示が今のファイルと食い違う。"""
+    changes = tool_input.get("changes")
+    if not isinstance(changes, list):
+        return tool_input
+    kept = [{k: v for k, v in item.items() if k != "before"} if isinstance(item, dict) else item for item in changes]
+    return {**tool_input, "changes": kept}
+
+
 def outgoing_text(data: dict, skill_gate) -> str | None:
     tool_name = data.get("tool_name") or ""
     tool_input = data.get("tool_input") or {}
     if not (skill_gate.OUTWARD_MCP.match(tool_name) or PRESENT_MCP.match(tool_name)):
         return None
-    texts = strings_in(tool_input)
+    texts = strings_in(without_replaced_text(tool_input))
     path = tool_input.get("path")
     if tool_name.endswith("__doc_publish") and isinstance(path, str):
         texts.append(read_text(path, data.get("cwd") or os.getcwd()))
@@ -139,7 +148,7 @@ def pre_tool_use(data: dict, session_id: str) -> None:
     listed = "\n".join(checker.format_finding(f) for f in findings[:MAX_LISTED])
     more = f"\n（ほか {len(findings) - MAX_LISTED} 件）" if len(findings) > MAX_LISTED else ""
     reason = (
-        f"本文に話し言葉・和語の作業動詞か、基準に合わない表が {len(findings)} 件ある"
+        f"本文に話し言葉・和語の語か、基準に合わない表が {len(findings)} 件ある"
         "（writing-prose の原則1・原則2、prose.md §2-5）。\n"
         f"{listed}{more}\n"
         "該当を書き言葉と箇条書きに書き換えて出し直す。字義どおりの用法・引用として残す語と、原則1が表のまま使うとした表"
@@ -189,7 +198,7 @@ def user_prompt_submit(session_id: str) -> None:
         for (kind, term, suggestion), n in counts.most_common(8)
     ]
     context = (
-        "前の返答に話し言葉・和語の作業動詞か基準に合わない表があった: " + "、".join(parts)
+        "前の返答に話し言葉・和語の語か基準に合わない表があった: " + "、".join(parts)
         + "。以降の返答は書き言葉で書き、表はセルが語か数値の3列以上の比較と、原則1が表のまま使うとした表（媒体のテンプレート、置き換えの対応の一覧）"
         "だけにする（writing-prose 原則1・2、prose.md §2-5）。"
     )
